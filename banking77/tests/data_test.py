@@ -84,3 +84,11 @@ def test_clean_train():
 def test_clean_train_keeps_everything_without_overlap():
     train = pd.DataFrame({"norm": ["a", "b"]})
     pd.testing.assert_frame_equal(clean_train(train, pd.DataFrame({"norm": ["z"]})), train)
+
+
+def test_train_val_split_is_stratified_and_reproducible():
+    clean = pd.DataFrame({"text": [f"t{i}" for i in range(100)], "label": [0] * 50 + [1] * 30 + [2] * 20})
+    tr, val = data.train_val_split(clean, val_size=0.1)
+    assert len(val) == 10 and sorted(val["label"].value_counts().tolist()) == [2, 3, 5]
+    assert set(tr.index).isdisjoint(val.index) and len(tr) + len(val) == 100
+    assert val.index.equals(data.train_val_split(clean, val_size=0.1)[1].index)

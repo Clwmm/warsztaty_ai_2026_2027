@@ -4,8 +4,9 @@ from sklearn.datasets import make_classification
 from sklearn.linear_model import LogisticRegression
 
 from banking77 import confusability
-from banking77.confusability import (cached, cluster_intents, compare_models, confused_examples, errors_inside, merge_groups,
-                           oof_proba, pair_scores, top_pairs)
+from banking77.confusability import (
+    cached_oof, cluster_intents, compare_models, confused_examples, errors_inside, merge_groups, oof_proba,
+    pair_scores, plot_pair_scores, top_pairs)
 
 LABELS = ["a", "b", "c"]
 DEPT = {"a": "cards", "b": "cards", "c": "transfers"}
@@ -41,16 +42,16 @@ def test_top_pairs_order_and_k(k):
     table = top_pairs(PROBA, Y, LABELS, DEPT, k=k)
     expected = [("b", "c"), ("a", "b"), ("a", "c")][:k]
     assert list(zip(table["intent_a"], table["intent_b"])) == expected
-    assert table["pair score"].is_monotonic_decreasing
+    assert table["pair_score"].is_monotonic_decreasing
 
 
 def test_top_pairs_counts():
     table = top_pairs(PROBA, Y, LABELS, DEPT).set_index(["intent_a", "intent_b"])
-    assert table.loc[("a", "b"), ["a→b", "b→a"]].tolist() == [1, 0]
-    assert table.loc[("a", "b"), "mix-up rate"] == pytest.approx(1 / 3)  # 1 error among 2 a's + 1 b
-    assert table.loc[("b", "c"), ["a→b", "b→a"]].tolist() == [0, 1]
-    assert table.loc[("b", "c"), "mix-up rate"] == pytest.approx(1 / 2)
-    assert table["same department"].to_dict() == {("b", "c"): False, ("a", "b"): True, ("a", "c"): False}
+    assert table.loc[("a", "b"), ["a_to_b", "b_to_a"]].tolist() == [1, 0]
+    assert table.loc[("a", "b"), "mixup_rate"] == pytest.approx(1 / 3)  # 1 error among 2 a's + 1 b
+    assert table.loc[("b", "c"), ["a_to_b", "b_to_a"]].tolist() == [0, 1]
+    assert table.loc[("b", "c"), "mixup_rate"] == pytest.approx(1 / 2)
+    assert table["same_department"].to_dict() == {("b", "c"): False, ("a", "b"): True, ("a", "c"): False}
 
 
 def test_cluster_intents():
@@ -66,8 +67,9 @@ def test_compare_models():
               "m2": sym(3, {(0, 1): .2, (0, 2): .02, (1, 2): .05})}
     table = compare_models(scores, LABELS, DEPT, min_score=.04)
     assert list(zip(table["intent_a"], table["intent_b"])) == [("a", "b"), ("a", "c"), ("b", "c")]
-    assert table["mean score"].tolist() == pytest.approx([.25, .06, .035])
+    assert table["mean_score"].tolist() == pytest.approx([.25, .06, .035])
     assert table["confused_by"].tolist() == ["m1, m2", "m1", "m2"]
+    assert table["n_confused"].tolist() == [2, 1, 1]
     assert table["candidate"].tolist() == [True, False, False]
     assert table["rank_m1"].tolist() == [1, 2, 3]
     assert table["rank_m2"].tolist() == [1, 3, 2]
@@ -76,17 +78,19 @@ def test_compare_models():
 
 def test_merge_groups():
     labels = ["a", "b", "c", "d", "e"]
-    g = merge_groups([("a", "b"), ("b", "c")], labels)
+    g, groups = merge_groups([("a", "b"), ("b", "c")], labels)
     assert g[0] == g[1] == g[2]
     assert len({g[0], g[3], g[4]}) == 3
-    assert len(set(merge_groups([], labels))) == 5
+    assert groups == [["a", "b", "c"]]
+    ids, groups = merge_groups([], labels)
+    assert len(set(ids)) == 5 and groups == []
 
 
 def test_errors_inside():
-    group = merge_groups([("a", "b"), ("b", "c")], ["a", "b", "c", "d"])
+    group, _ = merge_groups([("a", "b"), ("b", "c")], ["a", "b", "c", "d"])
     y = np.array([0, 1, 2, 3, 0, 1, 3])
     pred = np.array([2, 0, 2, 0, 0, 1, 3])  # errors: a→c (chained), b→a, d→a (outside)
-    assert errors_inside(np.eye(4)[pred], y, group) == (2, 3)
+    assert errors_inside(y, pred, group) == (2, 3)
 
 
 def test_confused_examples():
@@ -98,24 +102,20 @@ def test_confused_examples():
     assert table["P(other)"].tolist() == [.4, .3, .5, .2]
 
 
-def test_cached(tmp_path, monkeypatch):
-    monkeypatch.setattr(confusability, "CACHE_DIR", tmp_path / "cache")
-    calls = []
-
-    def compute():
-        calls.append(1)
-        return {"x": [1, 2]}
-
-    assert cached("thing", compute) == {"x": [1, 2]}
-    assert cached("thing", compute) == {"x": [1, 2]}
-    assert len(calls) == 1
-    assert (tmp_path / "cache" / "thing.pkl").exists()
-
-
 def test_oof_proba():
     X, y = make_classification(n_samples=150, n_features=6, n_informative=4, n_classes=3, random_state=0)
     proba, tuning = oof_proba(lambda c: LogisticRegression(C=c, max_iter=1000), X, y, [.001, 1, 100], cv=3)
     assert proba.shape == (150, 3)
     assert np.allclose(proba.sum(axis=1), 1)
     assert tuning["chosen"].sum() == 1
-    assert tuning.index[tuning["chosen"]][0] == tuning["log loss"].idxmin()
+    assert tuning.index[tuning["chosen"]][0] == tuning["log_loss"].idxmin()
+
+
+def test_cached_oof_key_includes_grid(tmp_path, monkeypatch):
+    monkeypatch.setattr(confusability, "cached", lambda name, compute: name)
+    assert cached_oof("lr", None, None, None, grid=(1, 10), cv=3) == "oof_lr_1-10"
+
+
+def test_plot_pair_scores_needs_two_models():
+    with pytest.raises(ValueError):
+        plot_pair_scores(compare_models({"m1": np.zeros((3, 3))}, LABELS, DEPT, .05), ["m1"], .05)

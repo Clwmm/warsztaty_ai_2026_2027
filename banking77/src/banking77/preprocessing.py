@@ -18,7 +18,7 @@ CURRENCY_TOKEN = "<currency>"
 # Register these as special tokens in the tokenizer so BPE never splits them.
 SPECIAL_TOKENS = (NUMBER_TOKEN, CURRENCY_TOKEN)
 
-_CURRENCY_RE = re.compile(r"[$£€¥¢₹₽₩₺₿]")
+CURRENCY_RE = re.compile(r"[$£€¥¢₹₽₩₺₿]")
 # One number, including decimal/thousand separators: 1.50, 1,000, 1,000.25
 _NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
 # '.', ',' and hyphen/dash variants (NFKC does not fold en/em dashes into '-')
@@ -37,7 +37,7 @@ def normalize(text: str) -> str:
     text = _collapse_whitespace(unicodedata.normalize("NFKC", text).lower())
     # 2. Numbers and currencies -> placeholders. Must run before step 3,
     #    otherwise '1.50' would be split into two numbers.
-    text = _CURRENCY_RE.sub(f" {CURRENCY_TOKEN} ", text)
+    text = CURRENCY_RE.sub(f" {CURRENCY_TOKEN} ", text)
     text = _NUMBER_RE.sub(f" {NUMBER_TOKEN} ", text)
     # 3. '.', ',', '-' -> space ('top-up' and 'top up' become the same text)
     text = _PUNCT_RE.sub(" ", text)

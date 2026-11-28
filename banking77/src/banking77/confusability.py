@@ -3,9 +3,7 @@
 Pair score of intents i and j: s(i, j) = (mean P(j | true i) + mean P(i | true j)) / 2, averaged per class so class
 size does not dominate. s = 0.05: averaged over both directions, 5% of an intent's probability goes to the other one.
 """
-import pickle
 from itertools import combinations
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -17,43 +15,32 @@ from scipy.spatial.distance import squareform
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, log_loss
 from sklearn.model_selection import cross_val_predict
 
+from .cache import cached
 from .style import GRAY, ORANGE, TEXT
-
-CACHE_DIR = Path(__file__).resolve().parents[2] / "cache"  # banking77/cache
-
-
-def cached(name, compute):
-    """Return compute() and store it in cache/<name>.pkl; later calls load the file.
-
-    The file is not invalidated automatically: delete it after changing anything compute() depends on
-    (data, cleaning, model, hyperparameter grid).
-    """
-    path = CACHE_DIR / f"{name}.pkl"
-    if path.exists():
-        return pickle.loads(path.read_bytes())
-    result = compute()
-    CACHE_DIR.mkdir(exist_ok=True)
-    path.write_bytes(pickle.dumps(result))
-    return result
 
 
 def oof_proba(make_model, X, y, grid, cv):
-    """Out-of-fold probabilities for the grid value with the lowest log loss, plus a table of every grid value.
+    """Out-of-fold probabilities for the grid value with the lowest log loss, and a tuning table (one row per value).
 
-    make_model(value) returns an unfitted classifier with predict_proba. Log loss (not accuracy) picks the value
-    because pair scores use the probabilities; check calibration via mean top prob ≈ accuracy.
+    make_model(value) returns an unfitted classifier with predict_proba. Log loss, not accuracy, selects the value
+    because pair scores use the probabilities; they are calibrated if mean_top_prob ≈ accuracy.
     """
     probas, rows = {}, []
     for value in grid:
         p = cross_val_predict(make_model(value), X, y, method="predict_proba", cv=cv)
         pred = p.argmax(1)
         probas[value] = p
-        rows.append({"value": value, "log loss": log_loss(y, p), "accuracy": accuracy_score(y, pred),
-                     "macro-F1": f1_score(y, pred, average="macro"), "mean top prob": p.max(1).mean()})
+        rows.append({"value": value, "log_loss": log_loss(y, p), "accuracy": accuracy_score(y, pred),
+                     "macro_f1": f1_score(y, pred, average="macro"), "mean_top_prob": p.max(1).mean()})
     tuning = pd.DataFrame(rows).set_index("value")
-    best = tuning["log loss"].idxmin()
+    best = tuning["log_loss"].idxmin()
     tuning["chosen"] = tuning.index == best
     return probas[best], tuning
+
+
+def cached_oof(name, make_model, X, y, grid, cv):
+    """oof_proba() cached under a name that includes the grid, so changing the grid recomputes it."""
+    return cached(f"oof_{name}_{'-'.join(map(str, grid))}", lambda: oof_proba(make_model, X, y, grid, cv))
 
 
 def pair_scores(proba, y):
@@ -67,28 +54,34 @@ def pair_scores(proba, y):
     return s
 
 
-def _pairs(labels, intent2dept):
-    """Indices of all intent pairs (i < j) and a table with their names and whether they share a department."""
+def pair_table(labels, intent2dept):
+    """Indices (i, j) of all intent pairs with i < j, and a table of their names and whether they share a department."""
     i, j = np.triu_indices(len(labels), 1)
     a, b = np.asarray(labels)[i], np.asarray(labels)[j]
     table = pd.DataFrame({"intent_a": a, "intent_b": b})
-    table["same department"] = [intent2dept[x] == intent2dept[z] for x, z in zip(a, b)]
+    table["same_department"] = [intent2dept[x] == intent2dept[z] for x, z in zip(a, b)]
     return (i, j), table
 
 
 def top_pairs(proba, y, labels, intent2dept, k=20):
-    """The k pairs with the highest pair score, with hard-prediction counts.
+    """The k pairs with the highest pair score (computed from proba), with hard-prediction counts.
 
-    a→b / b→a count messages whose top prediction was the other intent; mix-up rate is their share of both intents.
+    a_to_b / b_to_a count messages whose top prediction was the other intent; mixup_rate is their share of both intents.
     """
-    (i, j), table = _pairs(labels, intent2dept)
+    (i, j), table = pair_table(labels, intent2dept)
     hard = confusion_matrix(y, proba.argmax(1), labels=range(len(labels)))
     support = hard.sum(axis=1)
-    table.insert(2, "pair score", pair_scores(proba, y)[i, j])
-    table.insert(3, "a→b", hard[i, j])
-    table.insert(4, "b→a", hard[j, i])
-    table.insert(5, "mix-up rate", (hard[i, j] + hard[j, i]) / (support[i] + support[j]))
-    return table.nlargest(k, "pair score").reset_index(drop=True)
+    table.insert(2, "pair_score", pair_scores(proba, y)[i, j])
+    table.insert(3, "a_to_b", hard[i, j])
+    table.insert(4, "b_to_a", hard[j, i])
+    table.insert(5, "mixup_rate", (hard[i, j] + hard[j, i]) / (support[i] + support[j]))
+    return table.nlargest(k, "pair_score").reset_index(drop=True)
+
+
+def _multi_groups(labels, group_ids):
+    """Intent lists of the groups with at least two members, largest first."""
+    groups = pd.Series(labels).groupby(group_ids).apply(list)
+    return sorted((g for g in groups if len(g) > 1), key=len, reverse=True)
 
 
 def cluster_intents(s, labels, min_score):
@@ -100,8 +93,7 @@ def cluster_intents(s, labels, min_score):
     d = 1 - s
     np.fill_diagonal(d, 0)  # squareform needs a zero diagonal
     z = linkage(squareform(d), method="average")
-    groups = pd.Series(labels).groupby(fcluster(z, 1 - min_score, criterion="distance")).apply(list)
-    return z, sorted((g for g in groups if len(g) > 1), key=len, reverse=True)
+    return z, _multi_groups(labels, fcluster(z, 1 - min_score, criterion="distance"))
 
 
 def plot_dendrogram(z, labels, min_score, title):
@@ -119,38 +111,43 @@ def plot_dendrogram(z, labels, min_score, title):
 
 
 def compare_models(scores, labels, intent2dept, min_score, min_models=None):
-    """Pair scores of every model side by side, for all pairs, sorted by the mean score across models.
+    """One row per intent pair, sorted by mean_score.
 
-    scores maps model name → pair-score matrix. A model confuses a pair when its score exceeds min_score;
-    a pair is a candidate when at least min_models models (default: all) confuse it.
+    scores maps model name → pair-score matrix. Columns: intent_a, intent_b, same_department, each model's score and
+    rank_<model> (1 = highest), mean_score, confused_by / n_confused (models with score > min_score) and candidate
+    (n_confused ≥ min_models, default: all models).
     """
-    min_models = len(scores) if min_models is None else min_models
-    (i, j), table = _pairs(labels, intent2dept)
+    names = list(scores)
+    min_models = len(names) if min_models is None else min_models
+    (i, j), table = pair_table(labels, intent2dept)
     for name, s in scores.items():
         table[name] = s[i, j]
         table[f"rank_{name}"] = table[name].rank(ascending=False, method="min").astype(int)
-    confused = table[list(scores)] > min_score
-    table["mean score"] = table[list(scores)].mean(axis=1)
+    confused = table[names] > min_score
+    table["mean_score"] = table[names].mean(axis=1)
     table["confused_by"] = confused.apply(lambda row: ", ".join(row.index[row]), axis=1)
     table["n_confused"] = confused.sum(axis=1)
     table["candidate"] = table["n_confused"] >= min_models
-    return table.sort_values("mean score", ascending=False, kind="stable").reset_index(drop=True)
+    return table.sort_values("mean_score", ascending=False, kind="stable").reset_index(drop=True)
 
 
 def merge_groups(pairs, labels):
-    """Group id per intent after merging every given (intent_a, intent_b) pair; chained pairs share one group."""
+    """Merge every given (intent_a, intent_b) pair; chained pairs (A–B, B–C) end up in one group.
+
+    Returns the group id of every intent and the intent lists of groups with at least two members.
+    """
     idx = {name: k for k, name in enumerate(labels)}
     rows = [idx[a] for a, _ in pairs]
     cols = [idx[b] for _, b in pairs]
     graph = coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(len(labels), len(labels)))
-    return connected_components(graph, directed=False)[1]
+    group_ids = connected_components(graph, directed=False)[1]
+    return group_ids, _multi_groups(labels, group_ids)
 
 
-def errors_inside(proba, y, group):
-    """(errors whose true and predicted intent share a group, all errors): errors that merging the groups removes."""
-    pred = proba.argmax(1)
+def errors_inside(y, pred, group_ids):
+    """(errors whose true and predicted class share a group, all errors): the errors that merging the groups removes."""
     err = pred != y
-    return int((group[y[err]] == group[pred[err]]).sum()), int(err.sum())
+    return int((group_ids[y[err]] == group_ids[pred[err]]).sum()), int(err.sum())
 
 
 def confused_examples(proba, y, labels, texts, a, b, k=3):
@@ -162,27 +159,30 @@ def confused_examples(proba, y, labels, texts, a, b, k=3):
         for m in idx[np.argsort(-proba[idx, other])][:k]:
             rows.append({"text": texts[m], "true": labels[true], "other": labels[other],
                          "P(true)": proba[m, true], "P(other)": proba[m, other]})
-    return pd.DataFrame(rows).round(2)
+    return pd.DataFrame(rows)
 
 
 def plot_pair_scores(table, models, min_score, ncols=3):
-    """One scatter panel per pair of models, on shared axes; candidates are numbered by their row in `table`."""
+    """One scatter panel per pair of models, with the same axis limits; candidates are numbered by their row in table."""
     panels = list(combinations(models, 2))
+    if not panels:
+        raise ValueError("need at least two models")
+    ncols = min(ncols, len(panels))
     nrows = -(-len(panels) // ncols)
     fig, axes = plt.subplots(nrows, ncols, figsize=(4.3 * ncols, 4.1 * nrows), squeeze=False)
     lim = table[list(models)].to_numpy().max() * 1.08
     hot = table["candidate"].to_numpy()
     for ax, (mx, my) in zip(axes.flat, panels):
-        x, y = table[mx].to_numpy(), table[my].to_numpy()
-        ax.scatter(x[~hot], y[~hot], s=8, color=GRAY, alpha=.35, linewidth=0)
-        ax.scatter(x[hot], y[hot], s=30, color=ORANGE, edgecolor="white", linewidth=1.2, label="candidate")
+        sx, sy = table[mx].to_numpy(), table[my].to_numpy()
+        ax.scatter(sx[~hot], sy[~hot], s=8, color=GRAY, alpha=.35, linewidth=0)
+        ax.scatter(sx[hot], sy[hot], s=30, color=ORANGE, edgecolor="white", linewidth=1.2, label="candidate")
         for row in np.flatnonzero(hot):
-            ax.annotate(str(row), (x[row], y[row]), fontsize=6.5, color=TEXT, xytext=(4, 2), textcoords="offset points")
+            ax.annotate(str(row), (sx[row], sy[row]), fontsize=6.5, color=TEXT, xytext=(4, 2), textcoords="offset points")
         ax.plot([0, lim], [0, lim], color=GRAY, lw=1, ls=":")
         ax.axvline(min_score, color=GRAY, lw=1, ls="--")
         ax.axhline(min_score, color=GRAY, lw=1, ls="--")
         rho = table[mx].corr(table[my], method="spearman")
-        ax.set(xlim=(0, lim), ylim=(0, lim), xlabel=mx, ylabel=my, title=f"{mx} vs {my}  (ρ = {rho:.2f})")
+        ax.set(xlim=(0, lim), ylim=(0, lim), xlabel=mx, ylabel=my, title=f"{mx} vs {my}  (Spearman ρ = {rho:.2f})")
     for ax in axes.flat[len(panels):]:
         ax.set_visible(False)
     fig.suptitle("Pair scores: do the models confuse the same intents?", fontweight="bold")

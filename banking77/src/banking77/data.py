@@ -7,10 +7,11 @@ os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 
 import pandas as pd
 from datasets import load_dataset
+from sklearn.model_selection import train_test_split
 
 from .preprocessing import normalize
 
-SEED = 42  # for every split and model
+SEED = 42  # random_state for splits and models
 
 # Draft for business sign-off (eda.ipynb, Section 10).
 DEPARTMENTS = {
@@ -54,7 +55,11 @@ INTENT2DEPT = {i: d for d, intents in DEPARTMENTS.items() for i in intents}
 
 
 def dedup_key(text: str) -> str:
-    """`preprocessing.normalize` without the remaining punctuation: texts the model would see as (almost) equal."""
+    """`preprocessing.normalize` with all remaining punctuation removed.
+
+    Texts that differ only in case, numbers, currencies, articles or punctuation get the same key.
+    (Placeholders lose their brackets, so "<number>" and a literal "number" also match.)
+    """
     return " ".join(re.sub(r"[^\w\s]", "", normalize(text)).split())
 
 
@@ -68,7 +73,7 @@ def check_departments(labels: list[str]) -> None:
 
 
 def load_banking77() -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
-    """Official train and test splits with `text`, `label`, `intent`, `norm` (dedup key), `department`; and label names."""
+    """Official train/test splits (columns text, label, intent, norm = dedup key, department) and the label names."""
     # The repo is script-based (unsupported by datasets>=4), so load the Hub's auto-converted parquet branch.
     ds = load_dataset("PolyAI/banking77", revision="refs/convert/parquet")
     labels = ds["train"].features["label"].names
@@ -88,3 +93,8 @@ def clean_train(train: pd.DataFrame, test: pd.DataFrame) -> pd.DataFrame:
     """Drop repeated `norm` values in train (keeping the first) and train rows whose `norm` also occurs in test."""
     clean = train.drop_duplicates("norm")
     return clean[~clean["norm"].isin(test["norm"])].reset_index(drop=True)
+
+
+def train_val_split(clean: pd.DataFrame, val_size: float = 0.1) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Stratified train/validation split of the cleaned train data (fixed SEED); test stays untouched."""
+    return train_test_split(clean, test_size=val_size, stratify=clean["label"], random_state=SEED)

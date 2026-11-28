@@ -5,6 +5,7 @@ import seaborn as sns
 
 # Validated reference palette: blue / orange categorical, gray for context, single-hue blue sequential ramp.
 BLUE, ORANGE, GRAY = "#2a78d6", "#eb6834", "#898781"
+BLUE_LIGHT = "#b7d3f6"  # fills behind dark marks (box plots)
 TEXT = "#52514e"  # annotations
 SEQ = mcolors.LinearSegmentedColormap.from_list(
     "seq_blue", ["#fcfcfb", "#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b"])
