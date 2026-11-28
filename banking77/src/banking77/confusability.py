@@ -4,6 +4,7 @@ Pair score of intents i and j: s(i, j) = (mean P(j | true i) + mean P(i | true j
 size does not dominate. s = 0.05: averaged over both directions, 5% of an intent's probability goes to the other one.
 """
 import pickle
+from itertools import combinations
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -164,22 +165,27 @@ def confused_examples(proba, y, labels, texts, a, b, k=3):
     return pd.DataFrame(rows).round(2)
 
 
-def plot_pair_scores(table, model_x, model_y, min_score):
-    """Scatter of two models' pair scores; candidates are numbered by their row in `table`."""
-    _, ax = plt.subplots(figsize=(7.5, 6))
-    hot = table["candidate"]
-    ax.scatter(table[model_x][~hot], table[model_y][~hot], s=10, color=GRAY, alpha=.35, linewidth=0)
-    ax.scatter(table[model_x][hot], table[model_y][hot], s=40, color=ORANGE, edgecolor="white", linewidth=1.5,
-               label="candidate")
-    for row in np.flatnonzero(hot):
-        ax.annotate(str(row), (table[model_x].iat[row], table[model_y].iat[row]), fontsize=8, color=TEXT,
-                    xytext=(5, 2), textcoords="offset points")
-    lim = max(table[model_x].max(), table[model_y].max()) * 1.08
-    ax.plot([0, lim], [0, lim], color=GRAY, lw=1, ls=":")
-    ax.axvline(min_score, color=GRAY, lw=1, ls="--")
-    ax.axhline(min_score, color=GRAY, lw=1, ls="--")
-    ax.set(xlim=(0, lim), ylim=(0, lim), xlabel=f"pair score: {model_x}", ylabel=f"pair score: {model_y}",
-           title="Do the models confuse the same intents?")
-    ax.legend(loc="upper left", frameon=False)
+def plot_pair_scores(table, models, min_score, ncols=3):
+    """One scatter panel per pair of models, on shared axes; candidates are numbered by their row in `table`."""
+    panels = list(combinations(models, 2))
+    nrows = -(-len(panels) // ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(4.3 * ncols, 4.1 * nrows), squeeze=False)
+    lim = table[list(models)].to_numpy().max() * 1.08
+    hot = table["candidate"].to_numpy()
+    for ax, (mx, my) in zip(axes.flat, panels):
+        x, y = table[mx].to_numpy(), table[my].to_numpy()
+        ax.scatter(x[~hot], y[~hot], s=8, color=GRAY, alpha=.35, linewidth=0)
+        ax.scatter(x[hot], y[hot], s=30, color=ORANGE, edgecolor="white", linewidth=1.2, label="candidate")
+        for row in np.flatnonzero(hot):
+            ax.annotate(str(row), (x[row], y[row]), fontsize=6.5, color=TEXT, xytext=(4, 2), textcoords="offset points")
+        ax.plot([0, lim], [0, lim], color=GRAY, lw=1, ls=":")
+        ax.axvline(min_score, color=GRAY, lw=1, ls="--")
+        ax.axhline(min_score, color=GRAY, lw=1, ls="--")
+        rho = table[mx].corr(table[my], method="spearman")
+        ax.set(xlim=(0, lim), ylim=(0, lim), xlabel=mx, ylabel=my, title=f"{mx} vs {my}  (ρ = {rho:.2f})")
+    for ax in axes.flat[len(panels):]:
+        ax.set_visible(False)
+    fig.suptitle("Pair scores: do the models confuse the same intents?", fontweight="bold")
+    fig.legend(*axes.flat[0].get_legend_handles_labels(), loc="upper right", frameon=False)
     plt.tight_layout()
     plt.show()
