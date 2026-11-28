@@ -1,0 +1,9 @@
+datasets>=5.2
+pandas
+numpy
+matplotlib
+seaborn
+scikit-learn
+tokenizers
+ipykernel
+nbconvert
