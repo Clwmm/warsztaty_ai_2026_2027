@@ -7,3 +7,4 @@ scikit-learn
 tokenizers
 ipykernel
 nbconvert
+sentence-transformers
