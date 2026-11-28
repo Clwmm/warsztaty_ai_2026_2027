@@ -8,7 +8,7 @@ os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 import pandas as pd
 from datasets import load_dataset
 
-from preprocessing import normalize
+from .preprocessing import normalize
 
 SEED = 42  # for every split and model
 

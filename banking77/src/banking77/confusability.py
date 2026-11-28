@@ -16,9 +16,9 @@ from scipy.spatial.distance import squareform
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, log_loss
 from sklearn.model_selection import cross_val_predict
 
-from style import GRAY, ORANGE, TEXT
+from .style import GRAY, ORANGE, TEXT
 
-CACHE_DIR = Path(__file__).parent / "cache"
+CACHE_DIR = Path(__file__).resolve().parents[2] / "cache"  # banking77/cache
 
 
 def cached(name, compute):

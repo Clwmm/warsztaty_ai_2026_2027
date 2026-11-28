@@ -1,6 +1,6 @@
 import pytest
 
-from preprocessing import normalize
+from banking77.preprocessing import normalize
 
 
 @pytest.mark.parametrize(

@@ -5,8 +5,8 @@ and before calling the model, otherwise the model sees a different input
 distribution in production than in training.
 
 Usage:
-    python preprocessing.py "Why is there a £1.50 top-up fee?"
-    echo "Why is there a £1.50 top-up fee?" | python preprocessing.py
+    python -m banking77.preprocessing "Why is there a £1.50 top-up fee?"
+    echo "Why is there a £1.50 top-up fee?" | python -m banking77.preprocessing
 """
 
 import re

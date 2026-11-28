@@ -3,8 +3,8 @@ import pytest
 from sklearn.datasets import make_classification
 from sklearn.linear_model import LogisticRegression
 
-import confusability
-from confusability import (cached, cluster_intents, compare_models, confused_examples, errors_inside, merge_groups,
+from banking77 import confusability
+from banking77.confusability import (cached, cluster_intents, compare_models, confused_examples, errors_inside, merge_groups,
                            oof_proba, pair_scores, top_pairs)
 
 LABELS = ["a", "b", "c"]

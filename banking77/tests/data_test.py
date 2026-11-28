@@ -1,8 +1,8 @@
 import pandas as pd
 import pytest
 
-import data
-from data import DEPARTMENTS, INTENT2DEPT, check_departments, clean_train, dedup_key
+from banking77 import data
+from banking77.data import DEPARTMENTS, INTENT2DEPT, check_departments, clean_train, dedup_key
 
 ALL_INTENTS = [i for intents in DEPARTMENTS.values() for i in intents]
 
