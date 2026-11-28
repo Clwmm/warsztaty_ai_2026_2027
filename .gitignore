@@ -34,3 +34,6 @@ data/
 .idea/
 *.swp
 .DS_Store
+
+# Cached embeddings / out-of-fold probabilities (merge_analysis.ipynb)
+banking77/cache/
