@@ -131,7 +131,8 @@ def compare_models(scores, labels, intent2dept, min_score, min_models=None):
     confused = table[list(scores)] > min_score
     table["mean score"] = table[list(scores)].mean(axis=1)
     table["confused_by"] = confused.apply(lambda row: ", ".join(row.index[row]), axis=1)
-    table["candidate"] = confused.sum(axis=1) >= min_models
+    table["n_confused"] = confused.sum(axis=1)
+    table["candidate"] = table["n_confused"] >= min_models
     return table.sort_values("mean score", ascending=False, kind="stable").reset_index(drop=True)
 
 
